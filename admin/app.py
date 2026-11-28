@@ -68,6 +68,16 @@ PAGE = """<!DOCTYPE html>
  {% elif state.update.available == False %}<span class="ok">Up to date</span>
  {% else %}<span class="dim">Update state unknown</span>{% endif %}</div>
  <img class="frame" src="/frame.png" alt="current frame">
+ <div><button type="button" onclick="refreshFrame()">Refresh view</button>
+ <span class="dim" id="frameAsOf"></span></div>
+<script>
+function refreshFrame(){
+  document.querySelector('img.frame').src='/frame.png?t='+Date.now();
+  document.getElementById('frameAsOf').textContent=
+    'as of '+new Date().toLocaleTimeString();
+}
+refreshFrame();
+</script>
 </section>
 
 <form method="post" action="/save">
