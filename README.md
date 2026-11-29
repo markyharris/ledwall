@@ -144,6 +144,16 @@ reference and the rollback.
   from the wall's own directory, and live earthquake counts
   from the USGS feed. A legend bar gives the scale's ends,
   and the strip names the top three countries.
+- **Fourteenth module — Tail Watch**: up to twelve tail
+  numbers (set on the admin page) followed on the same free
+  adsb.lol feed as Skywatch, queried by registration — no
+  account, nothing to pay. When a watched tail is airborne
+  the wall shows a map centered on it — state and country
+  outlines, its breadcrumb trail, a 50 nm scale ring — with
+  altitude, speed, heading and the distance and bearing
+  from home in the strip. Several airborne cycle between
+  them; with none airborne, a quiet board lists each tail
+  and when it was last seen.
 - **Splash screen** at boot with the admin page address.
 
 ## Design

@@ -36,10 +36,12 @@ from ledwall.modules.quakes import QuakesModule
 from ledwall.modules.radar import RadarModule
 from ledwall.modules.skywatch import SkywatchModule
 from ledwall.modules.sunmoon import SunMoonModule
+from ledwall.modules.tailwatch import TailwatchModule
 from ledwall.modules.tonight import TonightModule
 
 MODULES = {"metar_map": MetarMapModule,
            "aquarium": AquariumModule, "skywatch": SkywatchModule,
+           "tailwatch": TailwatchModule,
            "tonight": TonightModule, "sunmoon": SunMoonModule,
            "iss": IssModule, "quakes": QuakesModule,
            "radar": RadarModule, "aurora": AuroraModule,

@@ -45,6 +45,7 @@ PAGE = """<!DOCTYPE html>
 .a-radar h2{color:#7ee787}.a-aurora h2{color:#d18aff}
 .a-launch h2{color:#ffa94d}.a-worldwx h2{color:#6ebeff}
 .a-daynight h2{color:#ffcf5c}
+.a-tailwatch h2{color:#38e1c6}
 .a-atlas h2{color:#e07a5f}
  .a-system h2{color:#7dd87d}.a-status h2{color:#ff7dd8}
  label{display:block;margin:8px 0 2px}
@@ -198,6 +199,19 @@ refreshFrame();
   <span style="white-space:nowrap"><span style="display:inline-block;width:10px;height:10px;background:#BE78FF"></span> Above 36,000</span> &nbsp;
   <span style="white-space:nowrap"><span style="display:inline-block;width:10px;height:10px;background:#787878"></span> Ground / no altitude</span>
  </div>
+ <div><button type="submit">Save settings</button></div>
+</section>
+
+<section class="a-tailwatch"><h2>Tail Watch</h2>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">
+  {% for t in tw_tails %}
+  <label>Tail {{ loop.index }} <input type="text" name="tw_tail_{{ loop.index }}" value="{{ t }}" size="10" maxlength="10"></label>
+  {% endfor %}
+ </div>
+ <label>Seconds per aircraft (when several are airborne)
+  <input type="number" name="tw_cycle_s" min="5" max="120" step="5" value="{{ cfg.tw_cycle_s }}"></label>
+ <label class="chk"><input type="checkbox" name="tw_trail" {% if cfg.tw_trail %}checked{% endif %}> Breadcrumb trail behind the aircraft</label>
+ <div class="dim">Up to twelve tail numbers, followed on the same free ADS-B feed as Overhead Aircraft (adsb.lol) - no account and nothing to pay. When a watched tail is airborne, the wall shows a map centred on it: its trail, altitude, speed and heading, and how far it is from the Overhead Aircraft center point. With several airborne the view cycles between them; with none, a quiet board lists each tail and when it was last seen. A tail the feed cannot see (out of receiver coverage, or not broadcasting) simply reads as not seen.</div>
  <div><button type="submit">Save settings</button></div>
 </section>
 
@@ -367,9 +381,11 @@ def create_app(state, regions, modules=None):
                                                   []))
         choices = [r for r in regions
                    if r not in empty or r in in_use]
+        tw = [str(t) for t in (cfg.get("tw_tails") or [])][:12]
+        tw += [""] * (12 - len(tw))
         return render_template_string(
             PAGE, cfg=cfg, state=state, regions=regions,
-            choices=choices, modules=modules,
+            choices=choices, modules=modules, tw_tails=tw,
             last_fetch=last, ip=local_ip(), port=5000,
             msg=request.args.get("msg", ""), icon_kinds=ICON_KINDS)
 
@@ -466,6 +482,20 @@ def create_app(state, regions, modules=None):
             "sw_label", cfg.get("sw_label", "KFLG")) if ch.isalnum())
         if sw_label:
             cfg["sw_label"] = sw_label[:6].upper()
+        tails = []
+        for i in range(1, 13):
+            t = "".join(ch for ch in request.form.get(
+                "tw_tail_%d" % i, "").upper() if ch.isalnum())
+            if t and t not in tails:
+                tails.append(t)
+        cfg["tw_tails"] = tails[:12]
+        try:
+            cfg["tw_cycle_s"] = min(120, max(5, int(
+                request.form.get("tw_cycle_s",
+                                 cfg.get("tw_cycle_s", 15)))))
+        except (TypeError, ValueError):
+            pass  # keep the previous pace
+        cfg["tw_trail"] = "tw_trail" in request.form
         for key in ("sky_labels", "sky_mw", "sm_golden", "sm_twilight",
                     "iss_track", "iss_footprint", "iss_night",
                     "quake_labels", "radar_animate", "radar_rings",
