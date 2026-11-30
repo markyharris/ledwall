@@ -57,6 +57,10 @@ LAND = (9, 15, 23)
 COAST = (40, 60, 82)
 STATE = (28, 44, 62)
 HOME_C = (255, 176, 0)
+TRAIL_C = (104, 116, 130)   # muted blue-grey, deliberately
+# outside the altitude band palette: the trail is history,
+# the aeroplane's own colour is its altitude - the two must
+# never be confusable
 
 _DATA = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "data")
@@ -339,7 +343,7 @@ class TailwatchModule(Module):
                     for i in range(n - 1):
                         f = (i + 1) / n
                         c = tuple(int(v * (0.25 + 0.75 * f))
-                                  for v in color)
+                                  for v in TRAIL_C)
                         dm.line([pts[i], pts[i + 1]], fill=c,
                                 width=1)
                 if st["track"] is not None and st["gs"] and \
