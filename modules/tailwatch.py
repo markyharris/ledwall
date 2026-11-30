@@ -8,11 +8,14 @@ call per watched tail every poll, and a tail counts as departed
 when the feed first catches it airborne.
 
 The admin page holds up to twelve tail numbers. When one or more
-are airborne, the wall shows a map centred on the aeroplane -
+are airborne, the wall shows a map of the aeroplane -
 state and country outlines from the same Natural Earth data as
-the weather map, its breadcrumb trail behind it, a 50 nm ring
-for scale, and a strip with altitude, speed, heading and the
-distance and bearing from home. With several airborne, the view
+the weather map, its breadcrumb trail behind it, a range ring
+sized to the view for scale, and a strip with altitude, speed,
+heading and the distance and bearing from home. The view's
+scale is the admin page's choice: a fixed height, or automatic,
+which frames the aeroplane and home together - a local flight
+gets a local map. With several airborne, the view
 cycles between them. When none are airborne, a quiet board lists
 every watched tail with when it was last seen.
 
@@ -41,7 +44,8 @@ STRIP_H = 27
 MAP_H = H - HEADER_H - STRIP_H
 FEED = "https://api.adsb.lol/v2/reg/{reg}"
 MAX_TAILS = 12
-SPAN_NM = 300.0        # map height, north to south
+AUTO_MIN_NM = 40.0     # the automatic view is never tighter
+AUTO_MAX_NM = 900.0    # ... and never wider
 STALE_S = 600          # a position older than this is history
 
 FONT_S = _font(9)
@@ -210,14 +214,33 @@ class TailwatchModule(Module):
                 out.append(st)
         return out
 
-    def _base_map(self, clat, clon):
+    def _view(self, lat, lon):
+        """Where the live map looks, and how tall it is in nm.
+        The admin page picks a fixed height, or 0 for automatic:
+        centre between the aeroplane and home, tall enough to
+        hold both with margin. A fixed view stays centred on
+        the aeroplane, as it always has."""
+        try:
+            want = float(self.config.get("tw_span_nm", 0))
+        except (TypeError, ValueError):
+            want = 0.0
+        if want > 0:
+            return lat, lon, min(1200.0, max(20.0, want))
+        hlat, hlon, _ = self._home()
+        dist, _ = _bearing_dist(hlat, hlon, lat, lon)
+        span = min(AUTO_MAX_NM, max(AUTO_MIN_NM, dist * 1.4))
+        return (lat + hlat) / 2.0, (lon + hlon) / 2.0, span
+
+    def _base_map(self, clat, clon, span_nm):
         """The outline map for a viewport, cached per rounded
-        centre: countries filled, state lines over them, and a
-        50 nm range ring in the middle for scale."""
-        key = (round(clat, 1), round(clon, 1))
+        centre and span step: countries filled, state lines
+        over them, and a range ring in the middle for scale -
+        the largest round size that sits comfortably inside
+        the view, so the ring stays honest at any scale."""
+        key = (round(clat, 1), round(clon, 1), round(span_nm / 5))
         if self._base is not None and self._base_key == key:
             return self._base, self._base_proj
-        lat_span = SPAN_NM / 60.0
+        lat_span = span_nm / 60.0
         lon_span = lat_span * (W / MAP_H) / max(
             0.2, math.cos(math.radians(clat)))
         proj = Projection((clon - lon_span / 2, clat - lat_span / 2,
@@ -240,12 +263,16 @@ class TailwatchModule(Module):
                 else:
                     d.line(pts + [pts[0]], fill=STATE)
         cx, cy = proj.xy(clon, clat)
-        _, ry = proj.xy(clon, clat + 50.0 / 60.0)
+        ring_nm = 5
+        for cand in (5, 10, 25, 50, 100, 200, 400):
+            if cand * 3 <= span_nm:
+                ring_nm = cand
+        _, ry = proj.xy(clon, clat + ring_nm / 60.0)
         r = abs(cy - ry)
         d.ellipse([cx - r, cy - r, cx + r, cy + r],
                   outline=(24, 42, 58))
-        d.text((cx + 3, cy - r - 4), "50 NM", font=FONT_S,
-               fill=(70, 100, 120))
+        d.text((cx + 3, cy - r - 4), "%d NM" % ring_nm,
+               font=FONT_S, fill=(70, 100, 120))
         self._base, self._base_key, self._base_proj = img, key, proj
         return img, proj
 
@@ -278,10 +305,11 @@ class TailwatchModule(Module):
         cycle = min(120, max(5, cycle))
         focus = air[int(now // cycle) % len(air)]
         lat, lon, age = self._live_pos(focus, now)
-        base, proj = self._base_map(lat, lon)
+        hlat, hlon, hlabel = self._home()
+        clat, clon, span_nm = self._view(lat, lon)
+        base, proj = self._base_map(clat, clon, span_nm)
         img.paste(base, (0, HEADER_H))
         dm = ImageDraw.Draw(img)
-        hlat, hlon, hlabel = self._home()
         # home marker, when the view happens to include it
         hx, hy = proj.xy(hlon, hlat)
         if 0 <= hx < W and 0 <= hy < MAP_H:
@@ -319,7 +347,7 @@ class TailwatchModule(Module):
                     # a ten-minute trend line: at this map's scale
                     # the one-minute vector Skywatch draws would
                     # be a single pixel at GA speeds
-                    ln = min(34.0, st["gs"] / 6.0 / SPAN_NM * MAP_H)
+                    ln = min(34.0, st["gs"] / 6.0 / span_nm * MAP_H)
                     rad = math.radians(st["track"])
                     dm.line([(x, y), (x + ln * math.sin(rad),
                                       y - ln * math.cos(rad))],
@@ -403,6 +431,9 @@ class TailwatchModule(Module):
              "type": "text"},
             {"key": "tw_cycle_s",
              "label": "Seconds per aircraft (several airborne)",
+             "type": "number"},
+            {"key": "tw_span_nm",
+             "label": "Map height in nm (0 = automatic)",
              "type": "number"},
             {"key": "tw_trail", "label": "Breadcrumb trail",
              "type": "checkbox"},

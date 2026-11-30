@@ -47,6 +47,7 @@ DEFAULTS = {
     "tw_tails": ["N26MR", "N35MH"],
     "tw_cycle_s": 15,
     "tw_trail": True,
+    "tw_span_nm": 0,
     "sky_labels": True,
     "sky_mw": True,
     "sm_golden": True,

@@ -210,8 +210,17 @@ refreshFrame();
  </div>
  <label>Seconds per aircraft (when several are airborne)
   <input type="number" name="tw_cycle_s" min="5" max="120" step="5" value="{{ cfg.tw_cycle_s }}"></label>
+ <label>Map scale
+  <select name="tw_span_nm">
+   <option value="0" {% if cfg.tw_span_nm == 0 %}selected{% endif %}>Automatic (frames the aircraft and home)</option>
+   <option value="50" {% if cfg.tw_span_nm == 50 %}selected{% endif %}>50 nm</option>
+   <option value="100" {% if cfg.tw_span_nm == 100 %}selected{% endif %}>100 nm</option>
+   <option value="200" {% if cfg.tw_span_nm == 200 %}selected{% endif %}>200 nm</option>
+   <option value="300" {% if cfg.tw_span_nm == 300 %}selected{% endif %}>300 nm</option>
+   <option value="600" {% if cfg.tw_span_nm == 600 %}selected{% endif %}>600 nm</option>
+  </select></label>
  <label class="chk"><input type="checkbox" name="tw_trail" {% if cfg.tw_trail %}checked{% endif %}> Breadcrumb trail behind the aircraft</label>
- <div class="dim">Up to twelve tail numbers, followed on the same free ADS-B feed as Overhead Aircraft (adsb.lol) - no account and nothing to pay. When a watched tail is airborne, the wall shows a map centred on it: its trail, altitude, speed and heading, and how far it is from the Overhead Aircraft center point. With several airborne the view cycles between them; with none, a quiet board lists each tail and when it was last seen. A tail the feed cannot see (out of receiver coverage, or not broadcasting) simply reads as not seen.</div>
+ <div class="dim">Up to twelve tail numbers, followed on the same free ADS-B feed as Overhead Aircraft (adsb.lol) - no account and nothing to pay. When a watched tail is airborne, the wall shows a map of it: its trail, altitude, speed and heading, and how far it is from the Overhead Aircraft center point. Automatic scale frames the aircraft and that center point together; a fixed scale stays centred on the aircraft. With several airborne the view cycles between them; with none, a quiet board lists each tail and when it was last seen. A tail the feed cannot see (out of receiver coverage, or not broadcasting) simply reads as not seen.</div>
  <div><button type="submit">Save settings</button></div>
 </section>
 
@@ -496,6 +505,13 @@ def create_app(state, regions, modules=None):
         except (TypeError, ValueError):
             pass  # keep the previous pace
         cfg["tw_trail"] = "tw_trail" in request.form
+        try:
+            cfg["tw_span_nm"] = int(request.form.get(
+                "tw_span_nm", cfg.get("tw_span_nm", 0)))
+        except (TypeError, ValueError):
+            cfg["tw_span_nm"] = 0
+        if cfg["tw_span_nm"] not in (0, 50, 100, 200, 300, 600):
+            cfg["tw_span_nm"] = 0
         for key in ("sky_labels", "sky_mw", "sm_golden", "sm_twilight",
                     "iss_track", "iss_footprint", "iss_night",
                     "quake_labels", "radar_animate", "radar_rings",
