@@ -275,9 +275,9 @@ refreshFrame();
  <div><button type="submit">Save settings</button></div>
 </section>
 <section class="a-launch"><h2>Rocket Launch Board</h2>
- <label class="chk"><input type="checkbox" name="launch_sites" {% if cfg.launch_sites %}checked{% endif %}> Launch-site map in the header (next pad ringed)</label>
+ <label class="chk"><input type="checkbox" name="launch_sites" {% if cfg.launch_sites %}checked{% endif %}> Area map in the header (CONUS, home marked, next pad ringed)</label>
  <label class="chk"><input type="checkbox" name="launch_provider" {% if cfg.launch_provider %}checked{% endif %}> Provider name on the next-launch line</label>
- <div class="dim">The next dozen launches worldwide from Launch Library 2 (The Space Devs), refreshed every 30 minutes. The header counts down to the next one in local time; a launch only dated to the day or month shows NET with its date instead of a countdown. Statuses: GO green, TBD/TBC amber, HOLD orange.</div>
+ <div class="dim">Launches within 1,100 miles of home from Launch Library 2 (The Space Devs), refreshed every 30 minutes - in practice Vandenberg, plus Starbase, Texas as a long shot; everything farther is below our horizon. Each launch with a firm time is tagged VISIBLE (twilight: sun just down, plume still sunlit - the ones worth going outside for) or POSSIBLY VISIBLE (dark; look for the burn); daylight launches carry no tag - the plume washes out. When the next launch carries a tag, the header gives the compass point, height and local window to watch instead of the map. A launch only dated to the day or month shows NET with its date and no tag. Statuses: GO green, TBD/TBC amber, HOLD orange.</div>
  <div><button type="submit">Save settings</button></div>
 </section>
 <section class="a-quakes"><h2>Earthquake Map</h2>

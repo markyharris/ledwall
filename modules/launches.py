@@ -1,37 +1,60 @@
-"""Rocket Launch Board: the world's next launches, counted down.
+"""Rocket Launch Board: launches near Flagstaff, counted down.
 
 Data is Launch Library 2 (The Space Devs, free, no key): the
-next dozen scheduled launches worldwide. The header counts down
-to the next one - big, local 24-hour, ticking every second -
-with its vehicle, mission and pad, plus a thumbnail world map
-with the upcoming pads dotted and the next pad ringed. The rows
-below list what follows. All times are local, like the other
-sky modules; only the weather map speaks Zulu.
+next fifty scheduled launches worldwide, fetched whole and
+then filtered HERE, on the wall, to the pads a launch can
+actually be seen from - within 1,100 miles of home. In
+practice that is Vandenberg (509 mi, due west) and, as a
+long shot, Starbase, Texas (1,069 mi, ESE, horizon-grazing).
+Everything else on Earth is below our horizon at any altitude
+a launcher reaches, so it never makes the board.
 
-NET precision is honored: when a launch is only dated to the
-day or month, the board says NET <date> instead of counting
-down to a midnight that nobody promised.
+Each near launch with a firm time is tagged by the sun's
+height at home a few minutes after liftoff (the wall's own
+astro math, the same the Day & Night module uses):
 
-The free API throttles hard (15 requests/hour per address), so
-the cadence is a polite 30 minutes once data is flowing, and a
-failed fetch always keeps the last good list.
+  VISIBLE           sun just set to 12 degrees down - we are
+                    dark, the plume is still sunlit. The
+                    jellyfish window; these are the ones
+                    worth going outside for.
+  POSSIBLY VISIBLE  fully dark - no sunlit plume, but a
+                    second-stage burn can still show as a
+                    moving light.
+  (no label)        lit sky - at 500 miles the plume washes
+                    out, so daylight launches carry no tag.
+
+When the next launch carries a label, the header gives the
+looking directions instead of the map: compass point, how
+high it rides (from the pad's distance and the altitude a
+launcher reaches), and the local clock window to watch. It
+is a geometry forecast, not a promise - cloud, haze and the
+exact trajectory still decide any given night.
+
+NET precision is honored as before: a launch only dated to
+the day or month shows NET <date> and carries no visibility
+tag, because the hour is the whole question.
+
+The free API throttles hard (15 requests/hour per address),
+so the cadence is a polite 30 minutes once data is flowing,
+and a failed fetch always keeps the last good list.
 """
 import calendar
 import json
+import math
 import time
 import urllib.request
 from datetime import datetime
 
 from PIL import Image, ImageDraw
 
-from ledwall.core import render
+from ledwall.core import astro, render
 from ledwall.core.geo import CANVAS_H, CANVAS_W, Projection
 from ledwall.core.regions import get_region
 from ledwall.modules.base import Module
 from ledwall.modules.skywatch import _font
 
 API = ("https://ll.thespacedevs.com/2.2.0/launch/upcoming/"
-       "?limit=12")
+       "?limit=50")
 ACCENT = (255, 169, 77)
 LABEL = (140, 140, 150)
 VALUE = (240, 240, 245)
@@ -44,6 +67,90 @@ STATUS_C = {"Go": (0, 220, 120), "TBD": (255, 190, 0),
 MON = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG",
        "SEP", "OCT", "NOV", "DEC")
 DOW = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+
+# --- the near-Flagstaff geometry --------------------------------
+EARTH_R = 6371.0
+RANGE_KM = 1770.0        # ~1,100 mi: Vandenberg + Starbase
+RANGE_MI = 1100
+LONG_SHOT_KM = 1200.0    # past this a launch only grazes us
+COMPASS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+           "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
+TIER_C = {"TWILIGHT": (255, 200, 90), "NIGHT": (130, 170, 255),
+          "DAY": DIM}
+# what the board calls each tier - daylight launches get no
+# label: at 500 miles the plume washes out against a lit sky
+TIER_LABEL = {"TWILIGHT": "VISIBLE",
+              "NIGHT": "POSSIBLY VISIBLE"}
+HOME_C = (120, 220, 255)
+
+
+def _dist_bearing(lat1, lon1, lat2, lon2):
+    """Great-circle distance (km) and initial bearing (deg)
+    from point 1 to point 2."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = (math.sin(dp / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2)
+    dist = 2 * EARTH_R * math.asin(math.sqrt(a))
+    y = math.sin(dl) * math.cos(p2)
+    x = (math.cos(p1) * math.sin(p2)
+         - math.sin(p1) * math.cos(p2) * math.cos(dl))
+    return dist, (math.degrees(math.atan2(y, x)) + 360) % 360
+
+
+def _tier(net, precise, hlat, hlon):
+    """Visibility class from the sun's altitude at home a few
+    minutes after liftoff, when the vehicle is up. None when
+    the time is not firm enough for the question to mean
+    anything (day-or-looser precision)."""
+    if not precise:
+        return None
+    alt, _ = astro.sun_altaz(net + 240, hlat, hlon)
+    if alt > 0:
+        return "DAY"
+    if alt >= -12:
+        return "TWILIGHT"
+    return "NIGHT"
+
+
+def _guidance(l):
+    """Where and when to look for a possibly-visible launch:
+    a ladder of (font size, line) candidates, most informative
+    first - the caller draws the first that fits. The height
+    a launcher reaches is assumed 150 km for a near pad,
+    260 km for a long shot (only an upper stage at full
+    height can graze us from that far)."""
+    dist, brg = l["dist"], l["bearing"]
+    compass = COMPASS[int((brg + 11.25) // 22.5) % 16]
+    far = dist > LONG_SHOT_KM
+    href = 260.0 if far else 150.0
+    dip = dist * dist / (2 * EARTH_R)
+    top = (math.degrees(math.atan((href - dip) / dist))
+           if href > dip else 0.0)
+    if top <= 1.0:
+        elev, elev_s = "JUST ABOVE THE HORIZON", "ON THE HORIZON"
+    elif top < 2.5:
+        elev = elev_s = "VERY LOW"
+    else:
+        elev = "LOW, UP TO ~%d DEG" % round(top)
+        elev_s = "MAX ~%d DEG UP" % round(top)
+    w0, w1 = (5, 12) if far else (2, 8)
+    t0 = time.localtime(l["net"] + w0 * 60)
+    t1 = time.localtime(l["net"] + w1 * 60)
+    win = "%02d:%02d-%02d:%02d" % (t0.tm_hour, t0.tm_min,
+                                   t1.tm_hour, t1.tm_min)
+    look = "LOOK " + compass
+    motion = ""
+    if l["lon"] <= -115:
+        motion = "HEADS SOUTH"
+    elif l["lon"] >= -100:
+        motion = "MOVES EAST"
+    full = " · ".join([look, elev, "BEST " + win]
+                      + ([motion] if motion else []))
+    mid = " · ".join([look, elev, win])
+    short = " · ".join([look, elev_s, win])
+    return [(10, full), (10, mid), (9, mid), (9, short)]
 
 
 def _parse_net(text):
@@ -149,10 +256,43 @@ class LaunchesModule(Module):
 
     def setup(self, config):
         self.cfg = config
-        self.proj = Projection(get_region("WORLD")["bbox"])
+        self.proj = Projection(get_region("CONUS")["bbox"])
         self.launches = []
         self.fetched = 0.0
         self.dot_count = 0
+
+    def _home(self):
+        """Home for the sky modules: the Sky Watch center,
+        KFLG by default (same pattern as Tail Watch)."""
+        try:
+            return (float(self.cfg.get("sw_lat", 35.1404)),
+                    float(self.cfg.get("sw_lon", -111.6694)))
+        except (TypeError, ValueError):
+            return 35.1404, -111.6694
+
+    def _near(self):
+        """The worldwide list, filtered to pads within range
+        of home and enriched with distance, bearing, site and
+        visibility tier - all derived fresh each draw, so the
+        persisted list keeps its old shape."""
+        hlat, hlon = self._home()
+        out = []
+        for l in self.launches:
+            if l["lat"] is None:
+                continue
+            dist, brg = _dist_bearing(hlat, hlon,
+                                      l["lat"], l["lon"])
+            if dist > RANGE_KM:
+                continue
+            e = dict(l)
+            e["dist"] = dist
+            e["bearing"] = brg
+            e["tier"] = _tier(l["net"], l["precise"],
+                              hlat, hlon)
+            site = (l["loc"].split(",")[0] or l["pad"]).upper()
+            e["site"] = site
+            out.append(e)
+        return out
 
     def refresh_data(self):
         try:
@@ -169,21 +309,25 @@ class LaunchesModule(Module):
         except Exception:
             pass  # throttled or down: keep the last good list
 
-    def _thumb(self, tick):
-        """The world, thumbnail-sized, with the upcoming pads
-        dotted and the next pad ringed (the ring breathes with
-        the tick)."""
+    def _thumb(self, tick, near):
+        """CONUS, thumbnail-sized, with home marked, the
+        near pads dotted and the next pad ringed (the ring
+        breathes with the tick)."""
         tw, th = 74, 54
-        base = render.build_base(get_region("WORLD"))
+        base = render.build_base(get_region("CONUS"))
         img = base.resize((tw, th)).convert("RGBA")
         black = Image.new("RGBA", (tw, th), (0, 0, 0, 255))
         img = Image.blend(img, black, 0.25)
         d = ImageDraw.Draw(img)
-        for i, l in enumerate(self.launches):
-            if l["lat"] is None:
-                continue
-            x, y = self.proj.xy(l["lon"], l["lat"])
-            tx, ty = x * tw / CANVAS_W, y * th / CANVAS_H
+        hlat, hlon = self._home()
+
+        def xy(lat, lon):
+            x, y = self.proj.xy(lon, lat)
+            return x * tw / CANVAS_W, y * th / CANVAS_H
+
+        hx, hy = xy(hlat, hlon)
+        for i, l in enumerate(near):
+            tx, ty = xy(l["lat"], l["lon"])
             if i == 0:
                 r = 3 + (tick % 3)
                 d.ellipse((tx - r, ty - r, tx + r, ty + r),
@@ -193,6 +337,8 @@ class LaunchesModule(Module):
             else:
                 d.ellipse((tx - 1, ty - 1, tx + 1, ty + 1),
                           fill=(200, 170, 120, 200))
+        d.line((hx - 2, hy, hx + 2, hy), fill=HOME_C + (255,))
+        d.line((hx, hy - 2, hx, hy + 2), fill=HOME_C + (255,))
         return img
 
     def draw(self, ctx):
@@ -213,11 +359,48 @@ class LaunchesModule(Module):
                     84), msg, font=f_mid, fill=VALUE)
             return img
 
-        nxt = self.launches[0]
+        near = self._near()
+        self.dot_count = len(near)
         show_map = self.cfg.get("launch_sites", True)
+
+        if not near:
+            hw = 172 if show_map else CANVAS_W - 10
+            d.text((5, 4), _fit(d, "LAUNCHES NEAR FLAGSTAFF",
+                                _font(11), hw),
+                   font=_font(11), fill=ACCENT)
+            if show_map:
+                img.paste(self._thumb(ctx, near), (178, 6))
+            msg = "NONE SCHEDULED WITHIN %d MI" % RANGE_MI
+            d.text(((CANVAS_W - d.textlength(msg, font=f_mid)) / 2,
+                    80), msg, font=f_mid, fill=VALUE)
+            msg2 = "THE NEAR PADS ARE QUIET RIGHT NOW"
+            d.text(((CANVAS_W - d.textlength(msg2, font=f_s)) / 2,
+                    100), msg2, font=f_s, fill=LABEL)
+            foot = "%d WORLDWIDE TRACKED" % len(self.launches)
+            if self.fetched:
+                ft = time.localtime(self.fetched)
+                foot += " · UPDATED %02d:%02d" % (ft.tm_hour,
+                                                  ft.tm_min)
+            d.text((5, CANVAS_H - 11),
+                   _fit(d, foot, _font(8), CANVAS_W - 10),
+                   font=_font(8), fill=DIM)
+            return img
+
+        nxt = near[0]
+        guide = None
+        if nxt["tier"] in ("TWILIGHT", "NIGHT"):
+            guide = _guidance(nxt)
+        # a visible hero trades the map for room to say where
+        # to look; every other hero keeps it
+        if guide:
+            show_map = False
         text_w = 172 if show_map else CANVAS_W - 10
 
-        d.text((5, 4), "NEXT LAUNCH", font=f_lab, fill=ACCENT)
+        head_lab = "NEXT LAUNCH"
+        if guide:
+            head_lab += " · " + TIER_LABEL[nxt["tier"]]
+        d.text((5, 4), _fit(d, head_lab, f_lab, text_w),
+               font=f_lab, fill=ACCENT)
         if nxt["precise"]:
             big = _countdown(nxt["net"], now)
             if nxt["net"] >= now:
@@ -261,37 +444,64 @@ class LaunchesModule(Module):
                    font=f_s,
                    fill=STATUS_C.get(nxt["status"], LABEL))
         if show_map:
-            img.paste(self._thumb(ctx), (178, 6))
+            img.paste(self._thumb(ctx, near), (178, 6))
 
-        d.line((4, 74, CANVAS_W - 4, 74), fill=(52, 54, 68))
+        if guide:
+            size, line = guide[-1]
+            for cand_s, cand in guide:
+                if d.textlength(cand, font=_font(cand_s)) \
+                        <= text_w:
+                    size, line = cand_s, cand
+                    break
+            d.text((5, 71), _fit(d, line, _font(size), text_w),
+                   font=_font(size), fill=TIER_C[nxt["tier"]])
+            d.line((4, 86, CANVAS_W - 4, 86), fill=(52, 54, 68))
+            y = 92
+            step = 19
+        else:
+            d.line((4, 74, CANVAS_W - 4, 74), fill=(52, 54, 68))
+            y = 80
+            step = 20
 
         # the body column starts past the widest possible stamp
         body_x = 5 + d.textlength("WED NOV 30 14:03", font=f_s) + 8
-        y = 80
-        for l in self.launches[1:6]:
+        for l in near[1:6]:
             lt = time.localtime(l["net"])
             stamp = "%s %02d:%02d" % (_date_label(l["net"]),
                                       lt.tm_hour, lt.tm_min)
             d.text((5, y), stamp, font=f_s, fill=DIM)
             body = l["vehicle"].upper()
+            if l["site"]:
+                body += " · " + l["site"]
             if l["mission"]:
                 body += " · " + l["mission"].upper()
-            st = l["status"]
-            stw = d.textlength(st.upper(), font=f_s) if st else 0
-            avail = CANVAS_W - 5 - body_x - (stw + 8 if st else 0)
+            if l["status"] in ("Hold", "In Flight"):
+                tag = l["status"].upper()
+                tag_c = STATUS_C[l["status"]]
+            elif l["tier"] in TIER_LABEL:
+                tag = TIER_LABEL[l["tier"]]
+                tag_c = TIER_C[l["tier"]]
+            elif l["status"]:
+                tag = l["status"].upper()
+                tag_c = STATUS_C.get(l["status"], LABEL)
+            else:
+                tag, tag_c = "", LABEL
+            stw = d.textlength(tag, font=f_s) if tag else 0
+            avail = CANVAS_W - 5 - body_x - (stw + 8 if tag else 0)
             d.text((body_x, y), _fit(d, body, f_row, avail),
                    font=f_row, fill=VALUE)
-            if st:
-                d.text((CANVAS_W - 5 - stw, y), st.upper(),
-                       font=f_s,
-                       fill=STATUS_C.get(st, LABEL))
-            y += 20
+            if tag:
+                d.text((CANVAS_W - 5 - stw, y), tag,
+                       font=f_s, fill=tag_c)
+            y += step
             if y > CANVAS_H - 24:
                 break
 
-        foot = "%d UPCOMING · LAUNCH LIBRARY 2" % len(self.launches)
+        foot = "%d NEARBY · LAUNCH LIBRARY 2" % len(near)
         if self.fetched:
             ft = time.localtime(self.fetched)
             foot += " · UPDATED %02d:%02d" % (ft.tm_hour, ft.tm_min)
-        d.text((5, CANVAS_H - 11), foot, font=_font(8), fill=DIM)
+        d.text((5, CANVAS_H - 11),
+               _fit(d, foot, _font(8), CANVAS_W - 10),
+               font=_font(8), fill=DIM)
         return img
