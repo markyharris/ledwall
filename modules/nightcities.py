@@ -18,7 +18,7 @@ city at setup; a frame is projection, a painter's sort, and dots.
 import math
 import random
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from .base import Module
 
@@ -280,6 +280,14 @@ class NightCitiesModule(Module):
         return cam, look, roll
 
     # -- frame -----------------------------------------------------
+    def _label_font(self):
+        try:
+            return ImageFont.truetype(
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                15)
+        except Exception:
+            return ImageFont.load_default()
+
     def draw(self, ctx):
         try:
             seg_s = float(self.config.get("nc_segment_s", 45))
@@ -298,6 +306,20 @@ class NightCitiesModule(Module):
                      1.0 - _ss(seg_s - fade, seg_s, self._seg_t))
         if bright < 1.0:
             img = Image.blend(Image.new("RGB", (W, H)), img, bright)
+        # City name label: fades in with the flight, holds, and is
+        # gone by 5 s so the rest of the segment stays clean.
+        la = 1.0
+        if self._seg_t < 0.6:
+            la = self._seg_t / 0.6
+        elif self._seg_t > 4.0:
+            la = max(0.0, (5.0 - self._seg_t) / 1.0)
+        if la > 0.0:
+            if not hasattr(self, "_font"):
+                self._font = self._label_font()
+            d = ImageDraw.Draw(img)
+            d.text((9, H - 24), city["name"].upper(),
+                   font=self._font,
+                   fill=tuple(int(v * la) for v in (205, 212, 222)))
         self.dot_count = len(city["boxes"])
         self._seg_t += self.tick_s
         if self._seg_t >= seg_s:
