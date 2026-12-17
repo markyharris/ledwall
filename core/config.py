@@ -68,6 +68,10 @@ DEFAULTS = {
     "dn_shade": True,
     "dn_sun": True,
     "atlas_stat_s": 35,
+    "nc_segment_s": 45,
+    "nc_speed": "brisk",
+    "nc_outlines": True,
+    "nc_traffic": True,
 }
 
 

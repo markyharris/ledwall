@@ -45,7 +45,7 @@ PAGE = """<!DOCTYPE html>
 .a-radar h2{color:#7ee787}.a-aurora h2{color:#d18aff}
 .a-launch h2{color:#ffa94d}.a-worldwx h2{color:#6ebeff}
 .a-daynight h2{color:#ffcf5c}
-.a-tailwatch h2{color:#38e1c6}
+.a-tailwatch h2{color:#38e1c6}.a-cities h2{color:#f0a6ff}
 .a-atlas h2{color:#e07a5f}
  .a-system h2{color:#7dd87d}.a-status h2{color:#ff7dd8}
  label{display:block;margin:8px 0 2px}
@@ -169,6 +169,21 @@ refreshFrame();
   <input type="number" name="aq_turtle_s" min="0" max="600" step="10" value="{{ cfg.aq_turtle_s }}"> seconds (0 = never)</label>
  <label class="chk"><input type="checkbox" name="aq_rays" {% if cfg.aq_rays %}checked{% endif %}> Surface light rays</label>
  <div class="dim">The depth is layered: far fish swim bluer and slower behind the rocks, near fish run warm and large in front - the color-depth effect put to work.</div>
+ <div><button type="submit">Save settings</button></div>
+</section>
+
+<section class="a-cities"><h2>Night Cities</h2>
+ <label>Seconds per city
+  <input type="number" name="nc_segment_s" min="20" max="180" step="5" value="{{ cfg.nc_segment_s }}"></label>
+ <label>Flight speed
+  <select name="nc_speed">
+   <option value="relaxed" {% if cfg.nc_speed == "relaxed" %}selected{% endif %}>Relaxed</option>
+   <option value="brisk" {% if cfg.nc_speed == "brisk" %}selected{% endif %}>Brisk</option>
+   <option value="frantic" {% if cfg.nc_speed == "frantic" %}selected{% endif %}>Frantic</option>
+  </select></label>
+ <label class="chk"><input type="checkbox" name="nc_outlines" {% if cfg.nc_outlines %}checked{% endif %}> Neon building outlines</label>
+ <label class="chk"><input type="checkbox" name="nc_traffic" {% if cfg.nc_traffic %}checked{% endif %}> Street traffic</label>
+ <div class="dim">A software 3D flight around night skylines - New York, Chicago, San Francisco, Seattle, Hong Kong and London in turn. Each city fades in from far away, gets a full orbit, then fades out as the camera climbs away. Landmarks are stacked-box silhouettes: the stepped spire, the twin-antenna tower, the pyramid, the Needle, the shard and the gherkin.</div>
  <div><button type="submit">Save settings</button></div>
 </section>
 
@@ -471,6 +486,17 @@ def create_app(state, regions, modules=None):
         cfg["aq_turtle_s"] = 0 if turtle == 0 else min(
             600, max(20, turtle))
         cfg["aq_rays"] = "aq_rays" in request.form
+        try:
+            cfg["nc_segment_s"] = min(180, max(20, int(
+                request.form.get("nc_segment_s",
+                                 cfg.get("nc_segment_s", 45)))))
+        except (TypeError, ValueError):
+            pass  # keep the previous segment length
+        if request.form.get("nc_speed") in ("relaxed", "brisk",
+                                            "frantic"):
+            cfg["nc_speed"] = request.form["nc_speed"]
+        cfg["nc_outlines"] = "nc_outlines" in request.form
+        cfg["nc_traffic"] = "nc_traffic" in request.form
         for key, allowed in (("sw_range_nm", (25, 50, 100)),
                              ("sw_refresh_s", (15, 30, 60))):
             try:

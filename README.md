@@ -154,6 +154,20 @@ reference and the rollback.
   from home in the strip. Several airborne cycle between
   them; with none airborne, a quiet board lists each tail
   and when it was last seen.
+- **Fifteenth module — Night Cities**: a tiny software 3D
+  engine flying a camera around night skylines — New York,
+  Chicago, San Francisco, Seattle, Hong Kong and London in
+  turn. Each city is data: a street grid of dark box buildings
+  with lit windows, rimmed in neon outline from a per-city
+  palette, with landmark masses stacked from boxes (a stepped
+  spire, a twin-antenna tower, a pyramid, the Needle, a shard
+  and a gherkin). A city's turn is one segment: fade in far
+  away and high, dive into a brisk banking orbit that shows
+  the buildings from every side, then climb away and fade
+  out. Segment length, flight speed, outlines and street
+  traffic are all in the admin. Nothing is fetched; the
+  geometry is precomputed and a frame is projection, a
+  painter's sort, and dots.
 - **Splash screen** at boot with the admin page address.
 
 ## Design
@@ -201,6 +215,7 @@ modules/
   metar_world.py  World Weather: every station on Earth as a dot
   daynight.py     Day & Night: the sun's shading on the world map
   atlas.py        World in Numbers: countries colored by statistics
+  nightcities.py  Night Cities: 3D skyline flights, city segments
 admin/
   app.py          Flask admin on :5000 (painter-clock v24 pattern)
 data/

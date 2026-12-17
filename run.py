@@ -32,6 +32,7 @@ from ledwall.modules.iss import IssModule
 from ledwall.modules.launches import LaunchesModule
 from ledwall.modules.metar_map import MetarMapModule
 from ledwall.modules.metar_world import MetarWorldModule
+from ledwall.modules.nightcities import NightCitiesModule
 from ledwall.modules.quakes import QuakesModule
 from ledwall.modules.radar import RadarModule
 from ledwall.modules.skywatch import SkywatchModule
@@ -48,7 +49,7 @@ MODULES = {"metar_map": MetarMapModule,
            "launches": LaunchesModule,
            "metar_world": MetarWorldModule,
            "daynight": DayNightModule,
-           "atlas": AtlasModule}
+           "atlas": AtlasModule, "nightcities": NightCitiesModule}
 
 
 def update_checker(state):
