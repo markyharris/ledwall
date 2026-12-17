@@ -23,7 +23,9 @@ from PIL import Image, ImageDraw
 from .base import Module
 
 W, H = 256, 192
-FOCAL = 175.0
+SS = 2  # supersample factor: frames render at 2x and are
+# downscaled, so edges glide instead of jumping pixel to pixel
+FOCAL = 175.0 * SS
 
 CYAN = (34, 211, 238)
 MAGENTA = (244, 114, 182)
@@ -192,29 +194,31 @@ def _build_city(spec):
 
 
 def _build_sky(seed):
-    img = Image.new("RGB", (W, H))
+    img = Image.new("RGB", (W * SS, H * SS))
     d = ImageDraw.Draw(img)
-    for y in range(H):
-        t = y / H
-        d.line([(0, y), (W, y)],
+    for y in range(H * SS):
+        t = y / (H * SS)
+        d.line([(0, y), (W * SS, y)],
                fill=tuple(int(BG_TOP[i] + (BG_BOT[i] - BG_TOP[i]) * t)
                           for i in range(3)))
     rnd = random.Random(seed)
     for _ in range(46):
         b = rnd.choice([30, 42, 58])
-        d.point((rnd.randrange(W), rnd.randrange(0, 80)),
+        d.point((rnd.randrange(W * SS), rnd.randrange(0, 80 * SS)),
                 fill=(b, b, int(b * 1.25)))
-    mx = 30 + rnd.randrange(0, 180)
-    my = 10 + rnd.randrange(0, 26)
-    d.ellipse([mx, my, mx + 17, my + 17], fill=(188, 198, 210))
-    d.ellipse([mx + 5, my - 3, mx + 20, my + 14], fill=BG_TOP)
+    mx = (30 + rnd.randrange(0, 180)) * SS
+    my = (10 + rnd.randrange(0, 26)) * SS
+    d.ellipse([mx, my, mx + 17 * SS, my + 17 * SS],
+              fill=(188, 198, 210))
+    d.ellipse([mx + 5 * SS, my - 3 * SS, mx + 20 * SS, my + 14 * SS],
+              fill=BG_TOP)
     return img
 
 
 class NightCitiesModule(Module):
     name = "nightcities"
     title = "Night Cities"
-    tick_s = 0.067  # ~15 fps
+    tick_s = 0.05  # 20 fps target; the loop runs as fast as draws allow
     PERSIST = ("_city_idx",)
 
     def setup(self, config):
@@ -224,11 +228,43 @@ class NightCitiesModule(Module):
         self._city_idx = 0
         self._seg_t = 0.0
         self._sweep = SPEEDS["brisk"]
+        self._ang_tables = {name: self._angle_table(sweep)
+                            for name, sweep in SPEEDS.items()}
         self.dot_count = len(self._cities[0]["boxes"])
+
+
+    @staticmethod
+    def _angle_table(sweep, n=300):
+        """Cumulative camera angle for a segment, from a trapezoidal
+        velocity profile: the flight eases in over the first 15%,
+        holds a constant rate through the orbit, and eases out over
+        the last 15% - so the orbit itself turns at one steady
+        speed instead of surging and crawling (the old whole-segment
+        smoothstep did exactly that)."""
+        def vel(u):
+            if u < 0.15:
+                return 0.25 + 0.75 * _ss(0.0, 0.15, u)
+            if u > 0.85:
+                return 1.0 - 0.75 * _ss(0.85, 1.0, u)
+            return 1.0
+        cum = [0.0]
+        for i in range(1, n + 1):
+            cum.append(cum[-1] + vel((i - 0.5) / n) / n)
+        total = cum[-1]
+        return [c * sweep / total for c in cum]
+
+    def _angle(self, s):
+        table = self._ang_tables[getattr(self, "_speed_name",
+                                         "brisk")]
+        pos = min(1.0, max(0.0, s)) * (len(table) - 1)
+        i = int(pos)
+        if i >= len(table) - 1:
+            return table[-1]
+        return table[i] + (table[i + 1] - table[i]) * (pos - i)
 
     # -- camera ----------------------------------------------------
     def _camera(self, s):
-        ang = self._sweep * _ss(0.0, 1.0, s) + 0.35 * s
+        ang = self._angle(s) + 0.35 * s
         r = _keyframe(s, [(0.0, 175), (0.18, 76), (0.82, 76),
                           (1.0, 185)])
         h = _keyframe(s, [(0.0, 72), (0.18, 21), (0.82, 21),
@@ -252,7 +288,8 @@ class NightCitiesModule(Module):
         seg_s = min(180.0, max(20.0, seg_s))
         speed = self.config.get("nc_speed", "brisk")
         if self._seg_t == 0.0:
-            self._sweep = SPEEDS.get(speed, SPEEDS["brisk"])
+            self._speed_name = speed if speed in SPEEDS else "brisk"
+            self._sweep = SPEEDS[self._speed_name]
         city = self._cities[self._city_idx % len(self._cities)]
         s = min(1.0, self._seg_t / seg_s)
         img = self._render(city, s)
@@ -277,7 +314,6 @@ class NightCitiesModule(Module):
         fz = look[2] - cam[2]
         fl = math.sqrt(fx * fx + fy * fy + fz * fz)
         fx, fy, fz = fx / fl, fy / fl, fz / fl
-        # right = fwd x up(0,1,0) -> (fz*1 - 0, ..., ) computed inline
         rx, ry, rz = -fz, 0.0, fx
         rl = math.sqrt(rx * rx + ry * ry + rz * rz) or 1.0
         rx, ry, rz = rx / rl, ry / rl, rz / rl
@@ -290,14 +326,15 @@ class NightCitiesModule(Module):
                 rz * cr + uz * sr, ux * cr - rx * sr,
                 uy * cr - ry * sr, uz * cr - rz * sr)
         cx, cy, cz = cam
+        RW, RH = W * SS, H * SS
 
         def proj(px, py, pz):
             vx, vy, vz = px - cx, py - cy, pz - cz
             z = vx * fx + vy * fy + vz * fz
             if z < 1.2:
                 return None
-            return (W / 2 + FOCAL * (vx * rx + vy * ry + vz * rz) / z,
-                    H / 2 - FOCAL * (vx * ux + vy * uy + vz * uz) / z,
+            return (RW / 2 + FOCAL * (vx * rx + vy * ry + vz * rz) / z,
+                    RH / 2 - FOCAL * (vx * ux + vy * uy + vz * uz) / z,
                     z)
 
         gp = [proj(px, 0, pz) for px, pz in
@@ -313,14 +350,25 @@ class NightCitiesModule(Module):
                     d.line([pa[:2], pb[:2]], fill=(13, 17, 26))
 
         outlines = self.config.get("nc_outlines", True)
-        frame_phase = self._seg_t / self.tick_s
-        draw_list = []
+        # Collect each building's visible faces, then draw building
+        # by building, far to near: a building's fills first, then
+        # its outlines, then its windows. Drawing every face of
+        # every building in one global painter's sort let a
+        # neighbour's later fill paint over a foreground building's
+        # edge line where the two grazed - the missing vertical
+        # line on foreground boxes (Mark's catch, Dec 17).
+        buildings = []
         for box in city["boxes"]:
             pc = [proj(*p) for p in box.corners]
+            cen = tuple(sum(p[i] for p in box.corners) / 8
+                        for i in range(3))
+            bdepth = math.sqrt((cen[0] - cx) ** 2 + (cen[1] - cy) ** 2
+                               + (cen[2] - cz) ** 2)
+            faces = []
             for idxs, kind, wins in box.faces:
                 pts3 = [box.corners[i] for i in idxs]
-                cen = tuple(sum(p[i] for p in pts3) / 4
-                            for i in range(3))
+                fcen = tuple(sum(p[i] for p in pts3) / 4
+                             for i in range(3))
                 if kind != "top":
                     ax, ay, az = pts3[1][0] - pts3[0][0], \
                         pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]
@@ -328,50 +376,62 @@ class NightCitiesModule(Module):
                         pts3[3][1] - pts3[0][1], pts3[3][2] - pts3[0][2]
                     nx, ny, nz = (ay * bz - az * by, az * bx - ax * bz,
                                   ax * by - ay * bx)
-                    if nx * (cx - cen[0]) + ny * (cy - cen[1]) \
-                            + nz * (cz - cen[2]) <= 0:
+                    if nx * (cx - fcen[0]) + ny * (cy - fcen[1]) \
+                            + nz * (cz - fcen[2]) <= 0:
                         continue
                 pp = [pc[i] for i in idxs]
                 if any(p is None for p in pp):
                     continue
-                depth = math.sqrt((cen[0] - cx) ** 2
-                                  + (cen[1] - cy) ** 2
-                                  + (cen[2] - cz) ** 2)
-                draw_list.append((depth, pp, kind, wins, box.accent))
-        draw_list.sort(key=lambda t: -t[0])
+                fdepth = math.sqrt((fcen[0] - cx) ** 2
+                                   + (fcen[1] - cy) ** 2
+                                   + (fcen[2] - cz) ** 2)
+                faces.append((fdepth, pp, kind, wins))
+            if faces:
+                buildings.append((bdepth, faces, box.accent))
+        buildings.sort(key=lambda t: -t[0])
 
-        for depth, pp, kind, wins, acc in draw_list:
-            fog = max(0.0, 1.0 - depth / 430.0)
-            base = SHADE[kind] * (0.35 + 0.65 * fog)
-            col = tuple(int(base * v) for v in (0.75, 0.9, 1.5))
-            tint = tuple(int(col[i] * 0.92 + acc[i] * 0.08)
-                         for i in range(3))
-            poly = [(p[0], p[1]) for p in pp]
-            d.polygon(poly, fill=tint)
+        for _bdepth, faces, acc in buildings:
+            faces.sort(key=lambda t: -t[0])
+            drawn = []
+            for _fdepth, pp, kind, wins in faces:
+                fog = max(0.0, 1.0 - _fdepth / 430.0)
+                base = SHADE[kind] * (0.35 + 0.65 * fog)
+                col = tuple(int(base * v) for v in (0.75, 0.9, 1.5))
+                tint = tuple(int(col[i] * 0.92 + acc[i] * 0.08)
+                             for i in range(3))
+                poly = [(p[0], p[1]) for p in pp]
+                d.polygon(poly, fill=tint)
+                drawn.append((pp, kind, wins, fog))
             if outlines:
-                ab = (0.45 + 0.55 * fog) * (1.0 if kind == "top"
-                                            else 0.8)
-                d.line(poly + [poly[0]],
-                       fill=tuple(int(v * ab) for v in acc), width=1)
-            if kind == "top" or not wins:
-                continue
-            (ax_, ay_, az_), (bx_, by_, bz_), (cx_, cy_, cz_), \
-                (dx_, dy_, dz_) = [(pp[i][0], pp[i][1], pp[i][2])
-                                   for i in range(4)]
-            dim0 = 0.70 + 0.30 * fog
-            for u, v, wcol, phase in wins:
-                flick = 0.85 + 0.15 * math.sin(
-                    frame_phase * 0.45 + phase)
-                dim = dim0 * flick
-                iu, iv = 1 - u, 1 - v
-                x = (ax_ * iu + bx_ * u) * iv + (dx_ * iu + cx_ * u) * v
-                y = (ay_ * iu + by_ * u) * iv + (dy_ * iu + cy_ * u) * v
-                if -2 < x < W + 2 and -2 < y < H + 2:
-                    d.point((x, y),
-                            fill=tuple(int(c * dim) for c in wcol))
+                for pp, kind, _wins, fog in drawn:
+                    ab = (0.45 + 0.55 * fog) * (1.0 if kind == "top"
+                                                else 0.8)
+                    poly = [(p[0], p[1]) for p in pp]
+                    d.line(poly + [poly[0]],
+                           fill=tuple(int(v * ab) for v in acc),
+                           width=SS)
+            for pp, kind, wins, fog in drawn:
+                if kind == "top" or not wins:
+                    continue
+                (ax_, ay_, _z1), (bx_, by_, _z2), (cx_, cy_, _z3), \
+                    (dx_, dy_, _z4) = pp
+                dim0 = 0.70 + 0.30 * fog
+                for u, v, wcol, phase in wins:
+                    flick = 0.85 + 0.15 * math.sin(
+                        self._seg_t * 6.7 + phase)
+                    dim = dim0 * flick
+                    iu, iv = 1 - u, 1 - v
+                    x = (ax_ * iu + bx_ * u) * iv \
+                        + (dx_ * iu + cx_ * u) * v
+                    y = (ay_ * iu + by_ * u) * iv \
+                        + (dy_ * iu + cy_ * u) * v
+                    if -SS < x < RW + SS and -SS < y < RH + SS:
+                        d.rectangle([x, y, x + SS - 1, y + SS - 1],
+                                    fill=tuple(int(c * dim)
+                                               for c in wcol))
 
         if self.config.get("nc_traffic", True):
-            tick = int(frame_phase)
+            tick = int(self._seg_t / self.tick_s)
             for k in range(14):
                 lane = -av if k % 2 == 0 else av
                 along = ((tick * 2 + k * 23) % 150) - 75
@@ -382,10 +442,11 @@ class NightCitiesModule(Module):
                     p = (along, 0.4, lane + 0.8)
                 sp = proj(*p)
                 if sp:
-                    d.point((sp[0], sp[1]),
-                            fill=(235, 240, 255) if k % 2 == 0
-                            else (255, 70, 60))
-        return img
+                    d.rectangle([sp[0], sp[1], sp[0] + SS - 1,
+                                 sp[1] + SS - 1],
+                                fill=(235, 240, 255) if k % 2 == 0
+                                else (255, 70, 60))
+        return img.resize((W, H), Image.BILINEAR)
 
     def admin_fields(self):
         return [
