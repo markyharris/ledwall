@@ -369,16 +369,23 @@ class NightCitiesModule(Module):
                 pts3 = [box.corners[i] for i in idxs]
                 fcen = tuple(sum(p[i] for p in pts3) / 4
                              for i in range(3))
-                if kind != "top":
-                    ax, ay, az = pts3[1][0] - pts3[0][0], \
-                        pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]
-                    bx, by, bz = pts3[3][0] - pts3[0][0], \
-                        pts3[3][1] - pts3[0][1], pts3[3][2] - pts3[0][2]
-                    nx, ny, nz = (ay * bz - az * by, az * bx - ax * bz,
-                                  ax * by - ay * bx)
-                    if nx * (cx - fcen[0]) + ny * (cy - fcen[1]) \
-                            + nz * (cz - fcen[2]) <= 0:
-                        continue
+                ax, ay, az = pts3[1][0] - pts3[0][0], \
+                    pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]
+                bx, by, bz = pts3[3][0] - pts3[0][0], \
+                    pts3[3][1] - pts3[0][1], pts3[3][2] - pts3[0][2]
+                nx, ny, nz = (ay * bz - az * by, az * bx - ax * bz,
+                              ax * by - ay * bx)
+                # The corner winding makes n the INWARD normal, so
+                # a face is visible only when the camera sits on
+                # the side n points away from (dot < 0). This test
+                # shipped inverted in v1/v2 - every building drew
+                # its two far faces and culled the near ones, so
+                # the silhouette verticals never got an outline
+                # (Mark's missing line, Dec 17). The top face takes
+                # the same test: seen from below, it is culled too.
+                if nx * (cx - fcen[0]) + ny * (cy - fcen[1]) \
+                        + nz * (cz - fcen[2]) >= 0:
+                    continue
                 pp = [pc[i] for i in idxs]
                 if any(p is None for p in pp):
                     continue
