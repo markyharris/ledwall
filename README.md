@@ -168,6 +168,15 @@ reference and the rollback.
   traffic are all in the admin. Nothing is fetched; the
   geometry is precomputed and a frame is projection, a
   painter's sort, and dots.
+- **Sixteenth module — Video Player**: plays short clips
+  pre-converted to JPEG frame sequences (256x192, 20 fps) from
+  `data/clips/` — a folder of frames, or a `<name>.b64` bundle
+  (base64 of a stored zip) that is decoded into memory. Any
+  clip dropped into `data/clips/` appears in the admin Clip
+  dropdown automatically; clip choice and playback speed are
+  admin settings. Ships with `saber-intro`, a half-speed replay
+  of the Disney+ Star Wars opening filmed off a Chromebook
+  screen, stabilized and perspective-corrected.
 - **Splash screen** at boot with the admin page address.
 
 ## Design

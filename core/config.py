@@ -72,6 +72,8 @@ DEFAULTS = {
     "nc_speed": "brisk",
     "nc_outlines": True,
     "nc_traffic": True,
+    "video_clip": "saber-intro",
+    "video_speed": "1",
 }
 
 
