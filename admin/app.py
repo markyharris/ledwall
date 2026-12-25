@@ -20,6 +20,12 @@ from flask import (Flask, jsonify, redirect, render_template_string,
 from ..core import config as config_mod
 from ..core import updater
 
+try:
+    from ..modules.video import available_clips
+except Exception:  # an older checkout without the video module
+    def available_clips():
+        return []
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 ICON_KINDS = [("icon_ts", "Thunderstorm"), ("icon_sn", "Snow"),
@@ -46,6 +52,7 @@ PAGE = """<!DOCTYPE html>
 .a-launch h2{color:#ffa94d}.a-worldwx h2{color:#6ebeff}
 .a-daynight h2{color:#ffcf5c}
 .a-tailwatch h2{color:#38e1c6}.a-cities h2{color:#f0a6ff}
+.a-video h2{color:#ff5252}
 .a-atlas h2{color:#e07a5f}
  .a-system h2{color:#7dd87d}.a-status h2{color:#ff7dd8}
  label{display:block;margin:8px 0 2px}
@@ -184,6 +191,20 @@ refreshFrame();
  <label class="chk"><input type="checkbox" name="nc_outlines" {% if cfg.nc_outlines %}checked{% endif %}> Neon building outlines</label>
  <label class="chk"><input type="checkbox" name="nc_traffic" {% if cfg.nc_traffic %}checked{% endif %}> Street traffic</label>
  <div class="dim">A software 3D flight around night skylines - New York, Chicago, San Francisco, Seattle, Hong Kong and London in turn. Each city fades in from far away, gets a full orbit, then fades out as the camera climbs away. Landmarks are stacked-box silhouettes: the stepped spire, the twin-antenna tower, the pyramid, the Needle, the shard and the gherkin.</div>
+ <div><button type="submit">Save settings</button></div>
+</section>
+<section class="a-video"><h2>Video Player</h2>
+ <label>Clip
+  <select name="video_clip">
+   {% for c in clips %}<option value="{{ c }}" {% if cfg.video_clip == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+  </select></label>
+ <label>Playback speed
+  <select name="video_speed">
+   <option value="0.5" {% if cfg.video_speed == "0.5" %}selected{% endif %}>Half speed</option>
+   <option value="1" {% if cfg.video_speed == "1" %}selected{% endif %}>Normal</option>
+   <option value="2" {% if cfg.video_speed == "2" %}selected{% endif %}>Double</option>
+  </select></label>
+ <div class="dim">Plays a clip pre-converted to frames for the wall. Any clip dropped into the clips folder appears in the Clip list automatically, and the module menus above name this player after the clip it will play.</div>
  <div><button type="submit">Save settings</button></div>
 </section>
 
@@ -407,9 +428,19 @@ def create_app(state, regions, modules=None):
                    if r not in empty or r in in_use]
         tw = [str(t) for t in (cfg.get("tw_tails") or [])][:12]
         tw += [""] * (12 - len(tw))
+        # The module menus name the video player after the clip it
+        # will play, so the pick list says what is actually on it
+        # (the owner's ask, Dec 25).
+        clips = available_clips()
+        clip = cfg.get("video_clip")
+        if clip not in clips:
+            clip = clips[0] if clips else None
+        shown = [(key, "Video Player: " + clip
+                  if key == "video" and clip else title)
+                 for key, title in modules]
         return render_template_string(
             PAGE, cfg=cfg, state=state, regions=regions,
-            choices=choices, modules=modules, tw_tails=tw,
+            choices=choices, modules=shown, tw_tails=tw, clips=clips,
             last_fetch=last, ip=local_ip(), port=5000,
             msg=request.args.get("msg", ""), icon_kinds=ICON_KINDS)
 
@@ -497,6 +528,10 @@ def create_app(state, regions, modules=None):
             cfg["nc_speed"] = request.form["nc_speed"]
         cfg["nc_outlines"] = "nc_outlines" in request.form
         cfg["nc_traffic"] = "nc_traffic" in request.form
+        if request.form.get("video_clip") in available_clips():
+            cfg["video_clip"] = request.form["video_clip"]
+        if request.form.get("video_speed") in ("0.5", "1", "2"):
+            cfg["video_speed"] = request.form["video_speed"]
         for key, allowed in (("sw_range_nm", (25, 50, 100)),
                              ("sw_refresh_s", (15, 30, 60))):
             try:
